@@ -54,7 +54,8 @@ Until the GHCR package is public, `docker login ghcr.io` (a token with `read:pac
 
 ## The package cache
 
-pnpm, npm and NuGet point at `/cache`: `PNPM_STORE_DIR` and `npm_config_store_dir` = `/cache/pnpm-store`,
+pnpm, npm and NuGet point at `/cache`: `pnpm_config_store_dir` = `/cache/pnpm-store` (the name pnpm 12 reads; it ignores
+`npm_config_*`, and `PNPM_STORE_DIR` / `npm_config_store_dir` are kept for C1 and older tools),
 `npm_config_cache=/cache/npm`, `NUGET_PACKAGES=/cache/nuget/packages`, `NUGET_HTTP_CACHE_PATH=/cache/nuget/http`.
 Mount a host directory owned by the run user there (`-v ~/.cache/shiplean-demo:/cache`) and a second run restores
 packages from it instead of downloading them. It holds packages only, never credentials, the checkout or `HOME`.

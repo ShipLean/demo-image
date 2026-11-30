@@ -103,6 +103,7 @@ ENV HOME=/tmp/home \
     CLAUDE_CONFIG_DIR=/claude \
     PNPM_STORE_DIR=/cache/pnpm-store \
     npm_config_store_dir=/cache/pnpm-store \
+    pnpm_config_store_dir=/cache/pnpm-store \
     npm_config_cache=/cache/npm \
     NUGET_PACKAGES=/cache/nuget/packages \
     NUGET_HTTP_CACHE_PATH=/cache/nuget/http \

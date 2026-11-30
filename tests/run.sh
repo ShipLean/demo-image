@@ -64,9 +64,11 @@ name="shiplean-demo-test-$$"
 CONTAINERS+=("$name")
 rc=1
 if docker run -d --name "$name" --init --shm-size=1g "${STRICT[@]}" --user 4242:4242 "$IMAGE" sleep infinity >/dev/null; then
-    # The entrypoint has finished (Postgres up) once sleep runs.
-    for _ in $(seq 1 90); do
-        docker exec "$name" sh -c 'grep -qx sleep /proc/[0-9]*/comm' 2>/dev/null && break
+    # The entrypoint has finished (Postgres up) once `sleep infinity` runs. Match the whole command line: the
+    # entrypoint's own wait loop runs `sleep 1`.
+    for _ in $(seq 1 150); do
+        docker exec "$name" sh -c 'for f in /proc/[0-9]*/cmdline; do tr "\\0" " " <"$f"; echo; done 2>/dev/null | grep -qx "sleep infinity "' \
+            2>/dev/null && break
         sleep 1
     done
     out="$(docker exec "$name" demo-image-check 2>&1)"; rc=$?
