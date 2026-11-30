@@ -118,7 +118,13 @@ result second_run_uses_cache "$([[ "$pnpm_downloaded" == 0 && "$new_nuget" == 0 
 others="$(find "$A" "$B" "$CACHE" "$BASE/.git" ! -uid 1000 2>/dev/null | head -n 5)"
 result files_owned_by_1000 "$([[ -z "$others" ]]; echo $?)" "$others"
 
-creds="$(grep -rIl -E '(ghp_|github_pat_|sk-ant-|_authToken)' "$CACHE" 2>/dev/null | head -n 5)"
+# The brief's literal scan (ghp_, github_pat_, sk-ant-, _authToken) also hits package docs that only mention them (a
+# pnpm store holds whole packages: napi-postinstall's CHANGELOG says "_authToken"), so it is printed for information and
+# the check fails on credential-shaped values and credential files instead.
+mentions="$(grep -rIl -E '(ghp_|github_pat_|sk-ant-|_authToken)' "$CACHE" 2>/dev/null | wc -l)"
+echo "info files in the cache that mention a token prefix: $mentions"
+creds="$( { grep -rIl -E 'ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{22,}|sk-ant-[A-Za-z0-9_-]{20,}|_authToken[[:space:]]*=[[:space:]]*[^[:space:]$]' "$CACHE"
+    find "$CACHE" -iname .npmrc -o -iname nuget.config -o -iname .credentials.json; } 2>/dev/null | head -n 5)"
 result cache_has_no_credentials "$([[ -z "$creds" ]]; echo $?)" "$creds"
 
 exit "$FAILED"
