@@ -1,0 +1,64 @@
+name: Publish demo image
+
+# Rebuilt when the Dockerfile, the pins or the scripts change, and on demand (SHIP-2277 D6). Not on pull requests
+# and not on a schedule: the build is several GB.
+on:
+  push:
+    branches: [main]
+    paths:
+      - Dockerfile
+      - pins.env
+      - scripts/**
+      - .github/workflows/publish.yml
+  workflow_dispatch:
+
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/shiplean/shiplean-demo
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Build and test
+        run: tests/run.sh
+        env:
+          DEMO_IMAGE_TAG: shiplean-demo:ci
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push
+        run: |
+          short="$(git rev-parse --short=12 HEAD)"
+          docker tag shiplean-demo:ci "$IMAGE:sha-$short"
+          docker push "$IMAGE:sha-$short"
+          if [[ "$GITHUB_REF" == refs/heads/main ]]; then
+            docker tag shiplean-demo:ci "$IMAGE:latest"
+            docker push "$IMAGE:latest"
+          fi
+          digest="$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:sha-$short")"
+          {
+            echo "## Pushed"
+            echo
+            echo "- Tag: \`$IMAGE:sha-$short\`$([[ "$GITHUB_REF" == refs/heads/main ]] && echo ' and `latest`')"
+            echo "- Digest: \`$digest\`"
+            echo "- Ref: \`$GITHUB_REF\` at \`$GITHUB_SHA\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "Pushed $digest"
