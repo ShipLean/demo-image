@@ -1,0 +1,48 @@
+#!/bin/sh
+# Entrypoint of ghcr.io/shiplean/shiplean-demo (contract C1).
+# Refuses root, starts Postgres unless DEMO_POSTGRES=0, then execs the command. Prints nothing on stdout: stdout is
+# the command's own stream (Claude's stream-json). Every variable a process needs is static image ENV, so this
+# script exports nothing.
+set -eu
+
+if [ "$(id -u)" = 0 ]; then
+    echo "shiplean-demo: refusing to run as root" >&2
+    exit 64
+fi
+
+if [ "${DEMO_POSTGRES:-1}" != 0 ]; then
+    POSTGRES_MAJOR="$(sed -n 's/^POSTGRES_MAJOR=//p' /opt/demo-tools/pins.env)"
+    pg="/usr/lib/postgresql/$POSTGRES_MAJOR/bin"
+    data="$HOME/.pg"
+    log="$HOME/.pg.log"
+    mkdir -p "$HOME"
+    if [ ! -s "$data/PG_VERSION" ]; then
+        if getent passwd "$(id -u)" >/dev/null 2>&1; then
+            "$pg/initdb" -D "$data" -U postgres --auth=trust >>"$log" 2>&1 || {
+                echo "shiplean-demo: initdb failed:" >&2; tail -n 30 "$log" >&2; exit 65; }
+        else
+            # initdb refuses a uid it cannot look up: give it a passwd entry through nss_wrapper, for initdb only
+            # (as the official postgres image does).
+            nss="$(mktemp -d)"
+            echo "postgres:x:$(id -u):$(id -g):postgres:$HOME:/bin/false" >"$nss/passwd"
+            echo "postgres:x:$(id -g):" >"$nss/group"
+            LD_PRELOAD=libnss_wrapper.so NSS_WRAPPER_PASSWD="$nss/passwd" NSS_WRAPPER_GROUP="$nss/group" \
+                "$pg/initdb" -D "$data" -U postgres --auth=trust >>"$log" 2>&1 || {
+                rm -rf "$nss"; echo "shiplean-demo: initdb failed:" >&2; tail -n 30 "$log" >&2; exit 65; }
+            rm -rf "$nss"
+        fi
+    fi
+    "$pg/pg_ctl" -D "$data" -l "$log" -w -t 60 \
+        -o "-c listen_addresses=127.0.0.1 -c port=5432 -c unix_socket_directories=$data" start >/dev/null 2>&1 || {
+        echo "shiplean-demo: Postgres did not accept connections within 60 s:" >&2; tail -n 30 "$log" >&2; exit 65; }
+    i=0
+    until "$pg/pg_isready" -q -h 127.0.0.1 -p 5432; do
+        i=$((i + 1))
+        if [ "$i" -ge 60 ]; then
+            echo "shiplean-demo: Postgres did not accept connections within 60 s:" >&2; tail -n 30 "$log" >&2; exit 65
+        fi
+        sleep 1
+    done
+fi
+
+exec "$@"

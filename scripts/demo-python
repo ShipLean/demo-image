@@ -1,0 +1,3 @@
+#!/bin/sh
+export DEMO_TOOLS=/opt/demo-tools PLAYWRIGHT_BROWSERS_PATH=/opt/demo-tools/ms-playwright
+exec /opt/demo-tools/venv/bin/python "$@"

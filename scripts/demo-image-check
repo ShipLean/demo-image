@@ -1,0 +1,116 @@
+#!/usr/bin/env bash
+# Checks the demo image from the inside (contract C1): one line per check, "ok <name>" or "MISSING <name>: <fix>",
+# then "All checks passed." and exit 0, or exit 1. Ported from agent-relay deploy/demo-tools.sh --check.
+# Postgres is checked unless DEMO_POSTGRES=0. Versions and checksums come from /opt/demo-tools/pins.env.
+set -uo pipefail
+
+TOOLS="${DEMO_TOOLS:-/opt/demo-tools}"
+PINS="$TOOLS/pins.env"
+FAILED=0
+ok() { printf 'ok %s\n' "$1"; }
+missing() { printf 'MISSING %s: %s\n' "$1" "$2"; FAILED=1; }
+pin() { sed -n "s/^$1=//p" "$PINS"; }
+
+if [[ ! -r "$PINS" ]]; then
+    missing "pins.env" "$PINS is missing: rebuild the image"
+    exit 1
+fi
+
+REBUILD="rebuild the image (see the Dockerfile)"
+
+# Every command on the image's PATH runs.
+for cmd in claude demo-python ffmpeg ffprobe curl mkdir ls git dotnet node pnpm demo-image-check; do
+    case "$cmd" in
+        ffmpeg|ffprobe) args=(-version) ;;
+        demo-image-check) args=() ;;
+        *) args=(--version) ;;
+    esac
+    if [[ "$cmd" == demo-image-check ]]; then
+        if command -v "$cmd" >/dev/null; then ok "command $cmd"; else missing "command $cmd" "$REBUILD"; fi
+    elif out="$("$cmd" "${args[@]}" 2>&1)"; then
+        ok "command $cmd"
+    else
+        missing "command $cmd" "'$cmd ${args[*]}' failed: ${out##*$'\n'}; $REBUILD"
+    fi
+done
+
+# Python >= 3.10 and the four imports.
+if out="$(demo-python --version 2>&1)"; then
+    ver="${out##* }"; major="${ver%%.*}"; minor="${ver#*.}"; minor="${minor%%.*}"
+    if [[ "$major" =~ ^[0-9]+$ && "$minor" =~ ^[0-9]+$ ]] && (( major > 3 || (major == 3 && minor >= 10) )); then
+        ok "python $ver"
+    else
+        missing "python" "demo-python reports '$out', need 3.10 or newer; $REBUILD"
+    fi
+else
+    missing "python" "demo-python --version failed: $out"
+fi
+if out="$(demo-python -c 'import kokoro_onnx, soundfile, playwright, pygments' 2>&1)"; then
+    ok "python imports kokoro_onnx soundfile playwright pygments"
+else
+    missing "python imports" "${out##*$'\n'}; $REBUILD"
+fi
+
+# Both model files match pins.env.
+for pair in "kokoro-v1.0.int8.onnx:KOKORO_MODEL_SHA256" "voices-v1.0.bin:VOICES_SHA256"; do
+    name="${pair%%:*}"; want="$(pin "${pair#*:}")"
+    sum="$(sha256sum "$TOOLS/$name" 2>/dev/null | cut -d' ' -f1)"
+    if [[ -n "$want" && "$sum" == "$want" ]]; then
+        ok "model $name"
+    else
+        missing "model $name" "checksum '${sum:-unreadable}' is not ${want:-unset} from pins.env; $REBUILD"
+    fi
+done
+
+# Chromium launches headless.
+if out="$(demo-python -c 'from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(headless=True)
+    b.close()' 2>&1)"; then
+    ok "chromium launches headless"
+else
+    missing "chromium" "${out##*$'\n'}; run with --shm-size=1g, else $REBUILD"
+fi
+
+# ffmpeg has libx264, loudnorm and overlay.
+out="$(ffmpeg -hide_banner -encoders 2>/dev/null)"
+if [[ "$out" == *libx264* ]]; then ok "ffmpeg libx264"; else missing "ffmpeg libx264" "$REBUILD"; fi
+out="$(ffmpeg -hide_banner -filters 2>/dev/null)"
+for f in loudnorm overlay; do
+    if [[ " $out " == *" $f "* ]]; then ok "ffmpeg filter $f"; else missing "ffmpeg filter $f" "$REBUILD"; fi
+done
+
+# Toolchain versions.
+want="$(pin DOTNET_CHANNEL)"
+if dotnet --list-sdks 2>/dev/null | grep -q "^${want//./\\.}\."; then
+    ok "dotnet sdk $want"
+else
+    missing "dotnet sdk $want" "no $want SDK in 'dotnet --list-sdks'; $REBUILD"
+fi
+want="$(pin NODE_MAJOR)"; out="$(node --version 2>/dev/null)"
+if [[ "$out" == "v$want."* ]]; then ok "node $out"; else missing "node $want" "node is '${out:-absent}'; $REBUILD"; fi
+want="$(pin PNPM_VERSION)"; out="$(pnpm --version 2>/dev/null)"
+if [[ "$out" == "$want" ]]; then ok "pnpm $out"; else missing "pnpm $want" "pnpm is '${out:-absent}'; $REBUILD"; fi
+
+# Both demo-start scripts are present.
+for name in demo-start-shiplean.py demo-start-shiplean-before.py; do
+    if [[ -r "$TOOLS/$name" ]]; then ok "$name"; else missing "$name" "$REBUILD"; fi
+done
+
+# Postgres answers at SHIPLEAN_TEST_DB.
+if [[ "${DEMO_POSTGRES:-1}" != 0 ]]; then
+    db="${SHIPLEAN_TEST_DB:-}"
+    host="$(printf '%s' "$db" | tr ';' '\n' | sed -n 's/^Host=//p')"
+    port="$(printf '%s' "$db" | tr ';' '\n' | sed -n 's/^Port=//p')"
+    user="$(printf '%s' "$db" | tr ';' '\n' | sed -n 's/^Username=//p')"
+    name="$(printf '%s' "$db" | tr ';' '\n' | sed -n 's/^Database=//p')"
+    pgbin="/usr/lib/postgresql/$(pin POSTGRES_MAJOR)/bin"
+    if out="$("$pgbin/psql" -h "$host" -p "$port" -U "$user" -d "$name" -tAc 'select 1' 2>&1)" && [[ "$out" == 1 ]]; then
+        ok "postgres at $host:$port"
+    else
+        missing "postgres" "SHIPLEAN_TEST_DB not reachable (${out##*$'\n'}); start without DEMO_POSTGRES=0 and see \$HOME/.pg.log"
+    fi
+fi
+
+if [[ $FAILED -ne 0 ]]; then exit 1; fi
+echo "All checks passed."
