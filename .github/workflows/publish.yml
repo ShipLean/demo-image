@@ -46,14 +46,17 @@ jobs:
 
       - name: Push
         run: |
+          set -o pipefail
           short="$(git rev-parse --short=12 HEAD)"
           docker tag shiplean-demo:ci "$IMAGE:sha-$short"
-          docker push "$IMAGE:sha-$short"
+          docker push "$IMAGE:sha-$short" | tee push.log
           if [[ "$GITHUB_REF" == refs/heads/main ]]; then
             docker tag shiplean-demo:ci "$IMAGE:latest"
             docker push "$IMAGE:latest"
           fi
-          digest="$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:sha-$short")"
+          # The full reference consumers pin: the image name plus the manifest digest the registry returned.
+          digest="$IMAGE@$(grep -o 'digest: sha256:[0-9a-f]\{64\}' push.log | tail -n 1 | cut -d' ' -f2)"
+          [[ "$digest" == *@sha256:* ]] || { echo "no digest in the push output"; exit 1; }
           {
             echo "## Pushed"
             echo
