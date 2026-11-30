@@ -50,7 +50,7 @@ docker run --rm --init --shm-size=1g -v "$PWD:/work" \
 Add `-e DEMO_POSTGRES=0` when the command needs no database (it starts faster), and `--user "$(id -u):$(id -g)"`
 so files written to `/work` are yours.
 
-Until the GHCR package is public, `docker login ghcr.io` (a token with `read:packages`) before pulling.
+The package is public: pulls need no `docker login`.
 
 ## The package cache
 
@@ -73,9 +73,28 @@ Every version and checksum is in `pins.env`; the Dockerfile only reads them as b
    workflow change, and on demand (`gh workflow run publish.yml --ref <branch>`). Its job summary has the digest to
    pin in consumers.
 
+Node is pinned by major only (`NODE_MAJOR`): each build takes the newest `latest-v<major>.x` tarball (checksum-verified),
+so two builds of the same `pins.env` can differ in Node's patch version. Pin consumers to a digest, not a tag.
+
+A container that is restarted rather than removed reuses its `$HOME/.pg`; the entrypoint removes a stale
+`postmaster.pid` from the previous life before starting Postgres.
+
 ## Tests
 
 `tests/run.sh` (set `DEMO_IMAGE=<ref>` to test an image without building) runs, each printing PASS or FAIL:
 `check_as_1000`, `check_as_unknown_uid` (uid 4242, `--cap-drop ALL`), `refuses_root`, `stdout_clean`, `cache_env`,
 `exec_sees_env` (`docker exec` into a running container, and `pnpm --version` with `--network none`) and
 `pins_not_inlined`.
+
+### End-to-end: a real ShipLean LocalHost (manual)
+
+`tests/shiplean-e2e.sh <image> [scratch-dir]` clones ShipLean, makes detached worktrees of it the way agent-relay
+does (checkout and the clone's `.git` mounted at their host paths, a cache dir at `/cache`, uid 1000, `--cap-drop ALL`,
+`--memory 8g`), and in the image starts the seeded LocalHost and the "before" copy, takes a Playwright screenshot,
+narrates a sentence with Kokoro and muxes both into `clip.mp4`. Run A uses `docker run -i … sh -s` and an empty cache;
+run B uses `docker run -d … sleep infinity` plus `docker exec` per step on a fresh checkout with the same cache. Checks:
+`localhost_ready`, `before_copy_handled`, `clip_has_video_and_audio`, `git_worktree_works_in_container`,
+`memory_peak` (the container's cgroup `memory.peak`, fails within 10% of 8 GiB), `exec_path_works`,
+`second_run_uses_cache` (pnpm reports `downloaded 0` and no new NuGet package folder appears),
+`files_owned_by_1000` and `cache_has_no_credentials`. It needs network (GitHub, npm, NuGet) and takes tens of minutes,
+so it is not part of `publish.yml`; run it by hand after a change to the toolchain or the entrypoint.

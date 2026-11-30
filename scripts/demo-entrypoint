@@ -32,9 +32,14 @@ if [ "${DEMO_POSTGRES:-1}" != 0 ]; then
             rm -rf "$nss"
         fi
     fi
+    # A container that is restarted (not removed) keeps $data/postmaster.pid from its last life; its pid may now belong
+    # to another process, so Postgres would refuse to start. No Postgres runs here yet, so the file is stale.
+    if [ -f "$data/postmaster.pid" ] && ! "$pg/pg_ctl" -D "$data" status >/dev/null 2>&1; then
+        rm -f "$data/postmaster.pid"
+    fi
     "$pg/pg_ctl" -D "$data" -l "$log" -w -t 60 \
         -o "-c listen_addresses=127.0.0.1 -c port=5432 -c unix_socket_directories=$data" start >/dev/null 2>&1 || {
-        echo "shiplean-demo: Postgres did not accept connections within 60 s:" >&2; tail -n 30 "$log" >&2; exit 65; }
+        echo "shiplean-demo: Postgres failed to start:" >&2; tail -n 30 "$log" >&2; exit 65; }
     i=0
     # -U/-d explicit: without them libpq looks up the current uid's user name, which a uid with no passwd entry lacks.
     until "$pg/pg_isready" -q -h 127.0.0.1 -p 5432 -U postgres -d postgres; do
