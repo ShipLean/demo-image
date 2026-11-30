@@ -22,10 +22,14 @@ ARG DEBIAN_FRONTEND=noninteractive
 SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
 
 # System packages: the demo toolset's, git, nss_wrapper (initdb as a uid with no passwd entry) and .NET's libraries.
+# The en_US.UTF-8 locale: ShipLean's LocalHost creates its database with LC_COLLATE "en_US.UTF-8", which Postgres
+# accepts only when the OS has that locale (the base image has only C/POSIX/C.UTF-8).
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       ca-certificates curl gnupg git xz-utils ffmpeg fonts-inter fontconfig python3 python3-venv \
-      libnss-wrapper libicu74 libssl3t64 zlib1g tzdata \
+      libnss-wrapper libicu74 libssl3t64 zlib1g tzdata locales \
+ && sed -i 's/^# *en_US.UTF-8 UTF-8/en_US.UTF-8 UTF-8/' /etc/locale.gen \
+ && locale-gen \
  && rm -rf /var/lib/apt/lists/*
 
 # Postgres from the PGDG apt repository; no cluster is created (the entrypoint makes one as the container user).

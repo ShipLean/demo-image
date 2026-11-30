@@ -34,6 +34,9 @@ for cmd in claude demo-python ffmpeg ffprobe curl mkdir ls git dotnet node pnpm 
     fi
 done
 
+# The en_US.UTF-8 locale ShipLean's LocalHost creates its database with.
+if locale -a 2>/dev/null | grep -qix 'en_US.utf8'; then ok "locale en_US.UTF-8"; else missing "locale en_US.UTF-8" "$REBUILD"; fi
+
 # Python >= 3.10 and the four imports.
 if out="$(demo-python --version 2>&1)"; then
     ver="${out##* }"; major="${ver%%.*}"; minor="${ver#*.}"; minor="${minor%%.*}"
