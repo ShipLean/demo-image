@@ -82,7 +82,10 @@ A container that is restarted rather than removed reuses its `$HOME/.pg`; the en
 ## Tests
 
 `tests/run.sh` (set `DEMO_IMAGE=<ref>` to test an image without building) runs, each printing PASS or FAIL:
-`check_as_1000`, `check_as_unknown_uid` (uid 4242, `--cap-drop ALL`), `refuses_root`, `stdout_clean`, `cache_env`,
+`check_as_1000`, `check_as_unknown_uid` (uid 4242, `--cap-drop ALL`), `refuses_root`, `stdout_clean`, `cache_env`
+(as uid 4242, reads each cache setting back through its tool: `pnpm config get store-dir`, `npm config get cache`,
+`dotnet nuget locals global-packages --list` and `http-cache --list`, so a name the pinned version ignores fails;
+only stdout is compared),
 `exec_sees_env` (`docker exec` into a running container, and `pnpm --version` with `--network none`) and
 `pins_not_inlined`.
 

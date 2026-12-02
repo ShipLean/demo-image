@@ -50,13 +50,19 @@ echo "== stdout_clean"
 out="$(docker run "${RUN_OPTS[@]}" --user 4242:4242 "$IMAGE" sh -c 'echo hi' 2>/dev/null)"; rc=$?
 if [[ "$rc" == 0 && "$out" == hi ]]; then result stdout_clean 0; else result stdout_clean 1 "exit $rc, stdout '$out'"; fi
 
+# Each cache setting is read back through the tool that uses it, not echoed: a name the pinned version ignores
+# reports the tool's default instead. Only stdout is compared; npm and dotnet print unrelated warnings on stderr.
 echo "== cache_env"
+errfile="$(mktemp)"
 out="$(docker run "${RUN_OPTS[@]}" --user 4242:4242 -e DEMO_POSTGRES=0 "$IMAGE" \
-    sh -c 'pnpm config get store-dir; echo "$NUGET_PACKAGES"' 2>&1)"; rc=$?
-if [[ "$rc" == 0 && "$out" == $'/cache/pnpm-store\n/cache/nuget/packages' ]]; then
+    sh -c 'pnpm config get store-dir && npm config get cache \
+        && dotnet nuget locals global-packages --list && dotnet nuget locals http-cache --list' 2>"$errfile")"; rc=$?
+err="$(cat "$errfile")"; rm -f "$errfile"
+want=$'/cache/pnpm-store\n/cache/npm\nglobal-packages: /cache/nuget/packages\nhttp-cache: /cache/nuget/http'
+if [[ "$rc" == 0 && "$out" == "$want" ]]; then
     result cache_env 0
 else
-    result cache_env 1 "exit $rc, got '$out'"
+    result cache_env 1 "exit $rc, got '$out', stderr '$err'"
 fi
 
 echo "== exec_sees_env"
