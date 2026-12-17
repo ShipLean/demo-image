@@ -5,14 +5,11 @@
 FROM ubuntu:24.04
 
 ARG CLAUDE_CODE_VERSION
-ARG KOKORO_ONNX_VERSION
+ARG POCKET_TTS_VERSION
+ARG TOKENIZERS_SPEC
 ARG SOUNDFILE_VERSION
 ARG PLAYWRIGHT_VERSION
 ARG PYGMENTS_VERSION
-ARG KOKORO_MODEL_URL
-ARG KOKORO_MODEL_SHA256
-ARG VOICES_URL
-ARG VOICES_SHA256
 ARG DOTNET_CHANNEL
 ARG NODE_MAJOR
 ARG PNPM_VERSION
@@ -69,23 +66,23 @@ RUN test -n "$NODE_MAJOR" && test -n "$PNPM_VERSION" \
  && cd / && test "$(pnpm --version)" = "$PNPM_VERSION" \
  && chmod -R a+rX,go-w "$COREPACK_HOME"
 
-# The demo venv with exact pins, and Chromium (with its system libraries) into the tools directory.
+# The demo venv with exact pins, and Chromium (with its system libraries) into the tools directory. torch comes from
+# PyTorch's CPU-only index: from PyPI alone Linux gets the CUDA build and several GB of nvidia wheels.
 ENV DEMO_TOOLS=/opt/demo-tools PLAYWRIGHT_BROWSERS_PATH=/opt/demo-tools/ms-playwright
 RUN install -d -m 0755 "$DEMO_TOOLS" \
  && python3 -m venv "$DEMO_TOOLS/venv" \
- && "$DEMO_TOOLS/venv/bin/pip" install --no-cache-dir \
-      "kokoro-onnx==$KOKORO_ONNX_VERSION" "soundfile==$SOUNDFILE_VERSION" \
+ && "$DEMO_TOOLS/venv/bin/pip" install --no-cache-dir --extra-index-url https://download.pytorch.org/whl/cpu \
+      "pocket-tts==$POCKET_TTS_VERSION" "tokenizers$TOKENIZERS_SPEC" "soundfile==$SOUNDFILE_VERSION" \
       "playwright==$PLAYWRIGHT_VERSION" "pygments==$PYGMENTS_VERSION" \
  && apt-get update \
  && "$DEMO_TOOLS/venv/bin/playwright" install --with-deps chromium \
  && rm -rf /var/lib/apt/lists/*
 
-# The Kokoro model files, kept only when their SHA-256 matches pins.env.
-RUN cd "$DEMO_TOOLS" \
- && curl --proto =https --proto-redir =https --tlsv1.2 -fsSL -o kokoro-v1.0.int8.onnx "$KOKORO_MODEL_URL" \
- && echo "$KOKORO_MODEL_SHA256  kokoro-v1.0.int8.onnx" | sha256sum -c - \
- && curl --proto =https --proto-redir =https --tlsv1.2 -fsSL -o voices-v1.0.bin "$VOICES_URL" \
- && echo "$VOICES_SHA256  voices-v1.0.bin" | sha256sum -c -
+# Pocket TTS's model and the three narration voices, fetched into a Hugging Face cache in the tools directory so
+# narration runs offline (HF_HUB_OFFLINE=1 below). Built-in voices need no Hugging Face login.
+RUN HF_HOME="$DEMO_TOOLS/hf" "$DEMO_TOOLS/venv/bin/python" -c 'from pocket_tts import TTSModel; \
+m = TTSModel.load_model(); [m.get_state_for_audio_prompt(v) for v in ("anna", "stuart_bell", "cosette")]' \
+ && chmod -R a+rX,go-w "$DEMO_TOOLS/hf"
 
 # Claude Code at the pinned version.
 RUN test -n "$CLAUDE_CODE_VERSION" \
@@ -102,6 +99,8 @@ RUN chown -R root:root /opt/demo-tools /usr/local/bin \
 
 # Everything a process needs is static ENV, so `docker exec` sees what the entrypoint's child sees.
 ENV HOME=/tmp/home \
+    HF_HOME=/opt/demo-tools/hf \
+    HF_HUB_OFFLINE=1 \
     SHIPLEAN_TEST_DB="Host=127.0.0.1;Port=5432;Username=postgres;Database=postgres" \
     GIT_TERMINAL_PROMPT=0 \
     CLAUDE_CONFIG_DIR=/claude \

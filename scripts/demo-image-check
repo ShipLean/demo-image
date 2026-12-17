@@ -48,22 +48,25 @@ if out="$(demo-python --version 2>&1)"; then
 else
     missing "python" "demo-python --version failed: $out"
 fi
-if out="$(demo-python -c 'import kokoro_onnx, soundfile, playwright, pygments' 2>&1)"; then
-    ok "python imports kokoro_onnx soundfile playwright pygments"
+if out="$(demo-python -c 'import pocket_tts, soundfile, playwright, pygments' 2>&1)"; then
+    ok "python imports pocket_tts soundfile playwright pygments"
 else
     missing "python imports" "${out##*$'\n'}; $REBUILD"
 fi
 
-# Both model files match pins.env.
-for pair in "kokoro-v1.0.int8.onnx:KOKORO_MODEL_SHA256" "voices-v1.0.bin:VOICES_SHA256"; do
-    name="${pair%%:*}"; want="$(pin "${pair#*:}")"
-    sum="$(sha256sum "$TOOLS/$name" 2>/dev/null | cut -d' ' -f1)"
-    if [[ -n "$want" && "$sum" == "$want" ]]; then
-        ok "model $name"
-    else
-        missing "model $name" "checksum '${sum:-unreadable}' is not ${want:-unset} from pins.env; $REBUILD"
-    fi
-done
+# Pocket TTS's model and the three narration voices load offline from the image's Hugging Face cache.
+if out="$(demo-python -c 'import os
+d = os.environ.get("DEMO_TOOLS", "/opt/demo-tools")
+os.environ.setdefault("HF_HOME", d + "/hf")
+os.environ.setdefault("HF_HUB_OFFLINE", "1")
+from pocket_tts import TTSModel
+m = TTSModel.load_model()
+for v in ("anna", "stuart_bell", "cosette"):
+    m.get_state_for_audio_prompt(v)' 2>&1)"; then
+    ok "pocket-tts voices anna stuart_bell cosette load offline"
+else
+    missing "pocket-tts voices" "${out##*$'\n'}; $REBUILD"
+fi
 
 # Chromium launches headless.
 if out="$(demo-python -c 'from playwright.sync_api import sync_playwright

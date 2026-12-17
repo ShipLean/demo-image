@@ -47,11 +47,13 @@ print("screenshot ok")
 EOF'
 'demo-python - <<"EOF"
 import os, soundfile
-from kokoro_onnx import Kokoro
 d = os.environ["DEMO_TOOLS"]
-k = Kokoro(f"{d}/kokoro-v1.0.int8.onnx", f"{d}/voices-v1.0.bin")
-samples, rate = k.create("This is ShipLean running inside the demo image.", voice="af_heart", speed=1.0, lang="en-us")
-soundfile.write("e2e-narration.wav", samples, rate)
+os.environ.setdefault("HF_HOME", d + "/hf")
+os.environ.setdefault("HF_HUB_OFFLINE", "1")
+from pocket_tts import TTSModel
+m = TTSModel.load_model()
+audio = m.generate_audio(m.get_state_for_audio_prompt("anna"), "This is ShipLean running inside the demo image.")
+soundfile.write("e2e-narration.wav", audio.numpy(), m.sample_rate)
 print("narration ok")
 EOF'
 'ffmpeg -y -v error -loop 1 -i e2e-shot.png -i e2e-narration.wav -vf "scale=trunc(iw/2)*2:trunc(ih/2)*2" -c:v libx264 -tune stillimage -pix_fmt yuv420p -c:a aac -shortest clip.mp4 && echo "STREAMS=$(ffprobe -v error -show_entries stream=codec_type,codec_name -of csv=p=0 clip.mp4 | tr "\n" " ")"'
