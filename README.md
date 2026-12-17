@@ -5,9 +5,9 @@ everything a ShipLean sprint demo run needs, so making a demo is a pull, not a h
 
 ## What is in it
 
-- The demo toolset: ffmpeg and ffprobe, a Python venv with kokoro-onnx, soundfile, playwright and pygments,
-  Chromium (Playwright's) with its system libraries, the two Kokoro model files, fonts-inter, the `demo-python`
-  wrapper, curl.
+- The demo toolset: ffmpeg and ffprobe, a Python venv with pocket-tts (CPU-only torch), soundfile, playwright and
+  pygments, Chromium (Playwright's) with its system libraries, Pocket TTS's model and the narration voices `anna`,
+  `stuart_bell` and `cosette` in a Hugging Face cache, fonts-inter, the `demo-python` wrapper, curl.
 - Claude Code at a pinned version.
 - What the demo-start scripts need to run a seeded ShipLean LocalHost: the .NET 10 SDK, Node 24, pnpm (through
   corepack, prepared at build), git and Postgres 18.
@@ -24,7 +24,8 @@ Base: Ubuntu 24.04, amd64.
 - **Entrypoint** `/usr/local/bin/demo-entrypoint`: unless `DEMO_POSTGRES=0`, starts Postgres 18 on
   `127.0.0.1:5432` with its data in `$HOME/.pg` (log `$HOME/.pg.log`, socket in `$HOME/.pg`), waits up to 60 s
   (else exit 65 with the log tail on stderr), then `exec "$@"`. Default command `bash`. It prints nothing on stdout.
-- **Paths:** `/opt/demo-tools/` (`venv/`, `ms-playwright/`, the model files, the demo-start scripts, `pins.env`),
+- **Paths:** `/opt/demo-tools/` (`venv/`, `ms-playwright/`, `hf/` with the TTS model and voices as a read-only
+  Hugging Face cache, the demo-start scripts, `pins.env`),
   `/usr/local/bin/demo-python`.
 - **On PATH:** `claude`, `demo-python`, `ffmpeg`, `ffprobe`, `curl`, `mkdir`, `ls`, `git`, `dotnet`, `node`, `pnpm`,
   `demo-image-check`.
@@ -33,7 +34,8 @@ Base: Ubuntu 24.04, amd64.
 - **Environment** (static image ENV, so `docker exec` sees it too): `HOME=/tmp/home`,
   `SHIPLEAN_TEST_DB=Host=127.0.0.1;Port=5432;Username=postgres;Database=postgres`, `CLAUDE_CONFIG_DIR=/claude`,
   `DEMO_TOOLS=/opt/demo-tools`, `PLAYWRIGHT_BROWSERS_PATH=/opt/demo-tools/ms-playwright`, `COREPACK_HOME=/opt/corepack`,
-  the cache variables below, `GIT_TERMINAL_PROMPT=0`, `DISABLE_AUTOUPDATER=1`, the .NET opt-outs, `LANG=C.UTF-8`.
+  `HF_HOME=/opt/demo-tools/hf`, `HF_HUB_OFFLINE=1` (narration loads the model and voices from the image, no
+  network), the cache variables below, `GIT_TERMINAL_PROMPT=0`, `DISABLE_AUTOUPDATER=1`, the .NET opt-outs, `LANG=C.UTF-8`.
 - **Run with** `--init --shm-size=1g`. It works with `--cap-drop ALL --security-opt no-new-privileges`. It needs
   outbound HTTPS (Anthropic, the ShipLean upload link, package registries).
 
@@ -66,7 +68,7 @@ and dies with the container.
 
 Every version and checksum is in `pins.env`; the Dockerfile only reads them as build args.
 
-1. Change the line in `pins.env` (for a model file, change its URL and SHA-256 together).
+1. Change the line in `pins.env`.
 2. `tests/run.sh` builds the image with every pin as a `--build-arg` and runs the acceptance tests.
    `tests/structure-test.sh` fails if a pin is written literally in the Dockerfile.
 3. Commit and push. The publish workflow runs on `main` when `Dockerfile`, `pins.env`, `scripts/**` or the
@@ -91,8 +93,9 @@ A container that is restarted rather than removed reuses its `$HOME/.pg`; the en
 `tests/shiplean-e2e.sh <image> [scratch-dir]` clones ShipLean, makes detached worktrees of it the way agent-relay
 does (checkout and the clone's `.git` mounted at their host paths, a cache dir at `/cache`, uid 1000, `--cap-drop ALL`,
 `--memory 8g`), and in the image starts the seeded LocalHost and the "before" copy, takes a Playwright screenshot,
-narrates a sentence with Kokoro and muxes both into `clip.mp4`. Run A uses `docker run -i … sh -s` and an empty cache;
-run B uses `docker run -d … sleep infinity` plus `docker exec` per step on a fresh checkout with the same cache. Checks:
+narrates a sentence with Pocket TTS (voice `anna`) and muxes both into `clip.mp4`. Run A uses `docker run -i … sh -s`
+and an empty cache; run B uses `docker run -d … sleep infinity` plus `docker exec` per step on a fresh checkout with the
+same cache. Checks:
 `localhost_ready`, `before_copy_handled`, `clip_has_video_and_audio`, `git_worktree_works_in_container`,
 `memory_peak` (the container's cgroup `memory.peak`, fails within 10% of 8 GiB), `exec_path_works`,
 `second_run_uses_cache` (pnpm reports `downloaded 0` and no new NuGet package folder appears),
