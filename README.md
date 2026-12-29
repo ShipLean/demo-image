@@ -11,7 +11,8 @@ everything a ShipLean sprint demo run needs, so making a demo is a pull, not a h
 - Claude Code at a pinned version.
 - What the demo-start scripts need to run a seeded ShipLean LocalHost: the .NET 10 SDK, Node 24, pnpm (through
   corepack, prepared at build), git and Postgres 18.
-- `demo-start-shiplean.py` and `demo-start-shiplean-before.py`, copied from agent-relay `deploy/` at dba4257.
+- `demo-start-shiplean.py` and `demo-start-shiplean-before.py`. agent-relay `deploy/` keeps a byte for byte copy of
+  the before script.
 
 Base: Ubuntu 24.04, amd64.
 
@@ -54,6 +55,28 @@ so files written to `/work` are yours.
 
 The package is public: pulls need no `docker login`.
 
+## The before copy
+
+```sh
+demo-python /opt/demo-tools/demo-start-shiplean-before.py start REF [REF ...]
+demo-python /opt/demo-tools/demo-start-shiplean-before.py stop
+```
+
+It starts an older ShipLean on port 5114, next to the current one. To start the app as it was just before a Feature
+was merged, give the work item keys of the Feature and its stories, and the full URLs of its pull requests. Never
+write `#241`, which a shell reads as a comment. Together they must name one Feature.
+
+The script reads the first-parent history of `origin/main` (else `main`, else `HEAD`) with git alone. It takes the
+oldest commit that names one of them and changes a file under `src/`, and starts the commit just before it. A key
+counts only in the commit's subject or on a `ShipLean IDs:` line. A pull request URL matches `(#241)` at the end of a
+subject, or `Merge pull request #241`. It prints each merge it matched and the commit it runs.
+
+One REF alone may also be a commit-ish, or a date `YYYY-MM-DD`, which means the last commit before that date.
+
+A before copy that is running at another commit is stopped first. At the same commit it is left running. The script
+exits 1 with the reason when nothing matches, when the clone's history is too short to tell (run
+`git fetch --unshallow`), or when the old commit can't run.
+
 ## The package cache
 
 pnpm, npm and NuGet point at `/cache`: `pnpm_config_store_dir` = `/cache/pnpm-store` (the name pnpm 12 reads; it ignores
@@ -85,7 +108,8 @@ A container that is restarted rather than removed reuses its `$HOME/.pg`; the en
 
 `tests/run.sh` (set `DEMO_IMAGE=<ref>` to test an image without building) runs, each printing PASS or FAIL:
 `check_as_1000`, `check_as_unknown_uid` (uid 4242, `--cap-drop ALL`), `refuses_root`, `stdout_clean`, `cache_env`,
-`exec_sees_env` (`docker exec` into a running container, and `pnpm --version` with `--network none`) and
+`exec_sees_env` (`docker exec` into a running container, and `pnpm --version` with `--network none`),
+`before_resolves` (`tests/before-test.py`: which commit the before script runs, on small git repositories) and
 `pins_not_inlined`.
 
 ### End-to-end: a real ShipLean LocalHost (manual)

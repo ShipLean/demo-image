@@ -82,6 +82,11 @@ else
     result exec_sees_env 1 "exec check exit $rc; offline pnpm exit $orc, '$offline' (want $want)"
 fi
 
+echo "== before_resolves"
+out="$(docker run "${RUN_OPTS[@]}" "${STRICT[@]}" --user 4242:4242 -e DEMO_POSTGRES=0 -v "$ROOT/tests:/tests:ro" \
+    "$IMAGE" demo-python /tests/before-test.py 2>&1)"; rc=$?
+echo "$out"; result before_resolves "$rc"
+
 echo "== pins_not_inlined"
 out="$("$ROOT/tests/structure-test.sh" 2>&1 && "$ROOT/tests/structure-test.sh" --self-test 2>&1)"; rc=$?
 echo "$out"; result pins_not_inlined "$rc"
